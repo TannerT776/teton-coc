@@ -55,9 +55,33 @@ jobs:
       run: |
         python manage.py runserver 127.0.0.1:8000 --noreload > django.log 2>&1 &
 
-    - name: Run tests
+    - name: Wait for Django to be ready
       run: |
-        pytest
+        for i in {1..30}; do
+          status=$(curl -s --max-time 2 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/data/all || true)
+
+          if [ "$status" = "200" ]; then
+            echo "Django is ready! HTTP 200 received."
+            exit 0
+          fi
+
+          echo "Waiting for Django... Attempt $i of 30"
+          sleep 2
+        done
+
+        echo "Django failed to become ready."
+        cat directorydata_service/django.log
+        exit 1
+
+    - name: Run tests
+      env:
+        ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      run: |
+        if [ -z "$ADMIN_PASSWORD" ]; then
+          echo "ADMIN_PASSWORD secret is missing."
+          exit 1
+        fi
+        pytest -v
 
   analyze:
     needs: build
@@ -111,4 +135,4 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4.0.5 
+        uses: actions/deploy-pages@v4.0.5
